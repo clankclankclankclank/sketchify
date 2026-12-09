@@ -41,16 +41,21 @@ function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; 
 
 // ---------- state ----------
 const PAPERS = { 'Warm paper': ['#f6f0e3', '#2a2622'], 'White': ['#fbfbfa', '#1d1f24'], 'Sketchbook': ['#efe6d2', '#3b3631'], 'Kraft': ['#c9a57a', '#2b1d12'], 'Blueprint': ['#1d4e89', '#e8f1ff'], 'Chalkboard': ['#27332e', '#f1f3ee'], 'Newsprint': ['#d9d6cc', '#202020'] };
-const D = { mode: 'pencil', detail: 9, strength: 1, bright: 0, contrast: 1.15, thr: .5, sharp: 1, spacing: 7, weight: 1, wobble: 1, cell: 9, angle: 45, gain: 1, colour: 0, grain: .45, shade: .5, paper: '#f6f0e3', inkc: '#2a2622', quality: 1400, seed: 11 };
+const D = { mode: 'pencil', detail: 9, strength: 1, bright: 0, contrast: 1.15, thr: .5, sharp: 1, spacing: 7, weight: 1, wobble: 1, cell: 9, angle: 45, gain: 1, colour: 0, grain: .45, shade: .5, dens: 1, dsize: 1.2, cut: .35, carve: 7, levels: 3, paper: '#f6f0e3', inkc: '#2a2622', quality: 1400, seed: 11 };
 let S = Object.assign({}, D);
+try { Object.assign(S, JSON.parse(localStorage.getItem('sketchify.v1') || '{}')); } catch (e) {}
+const persist = () => { try { localStorage.setItem('sketchify.v1', JSON.stringify(S)); } catch (e) {} };
 const MODES = [
   ['pencil', 'Pencil', '<path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/>'],
   ['charcoal', 'Charcoal', '<path d="M5 18c3-8 7-12 14-13-1 7-5 11-12 14z"/>'],
   ['ink', 'Ink', '<path d="M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11z"/>'],
   ['hatch', 'Crosshatch', '<path d="M4 8l8-4M4 14l12-6M4 20l16-8M10 20l10-5M16 20l4-2"/>'],
+  ['stipple', 'Stipple', '<circle cx="6" cy="7" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="18" cy="8" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="13" r="1"/><circle cx="6" cy="17" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="18" cy="18" r="1"/>'],
+  ['linocut', 'Linocut', '<path d="M4 6c5-3 11 3 16 0M4 12c5-3 11 3 16 0M4 18c5-3 11 3 16 0"/>'],
+  ['comic', 'Comic', '<path d="M4 4h16v16H4zM4 12h16M12 4v16"/>'],
   ['halftone', 'Halftone', '<circle cx="6" cy="6" r="2"/><circle cx="14" cy="6" r="1.2"/><circle cx="6" cy="14" r="1.2"/><circle cx="14" cy="14" r="2.6"/><circle cx="19" cy="19" r="1.6"/>'],
 ];
-const ALL = ['pencil', 'charcoal', 'ink', 'hatch', 'halftone'];
+const ALL = ['pencil', 'charcoal', 'ink', 'hatch', 'stipple', 'linocut', 'comic', 'halftone'];
 const CTRL = [
   { sec: 'Tone', items: [
     { id: 'bright', l: 'Brightness', min: -.4, max: .4, step: .01 },
@@ -59,8 +64,13 @@ const CTRL = [
   { sec: 'Line work', items: [
     { id: 'detail', l: 'Softness / detail', min: 1, max: 40, step: .5, m: ['pencil', 'charcoal', 'ink'] },
     { id: 'strength', l: 'Strength', min: .3, max: 2, step: .01, m: ['pencil', 'charcoal'] },
-    { id: 'thr', l: 'Line threshold', min: .2, max: .9, step: .01, m: ['ink'] },
-    { id: 'sharp', l: 'Edge sharpness', min: .3, max: 3, step: .05, m: ['ink'] },
+    { id: 'thr', l: 'Line threshold', min: .2, max: .9, step: .01, m: ['ink', 'comic'] },
+    { id: 'sharp', l: 'Edge sharpness', min: .3, max: 3, step: .05, m: ['ink', 'comic'] },
+    { id: 'dens', l: 'Dot density', min: .4, max: 2.5, step: .05, m: ['stipple'] },
+    { id: 'dsize', l: 'Dot size', min: .6, max: 3, step: .05, m: ['stipple'] },
+    { id: 'cut', l: 'Black level', min: .15, max: .7, step: .01, m: ['linocut'] },
+    { id: 'carve', l: 'Carve spacing', min: 3, max: 16, step: .5, m: ['linocut'] },
+    { id: 'levels', l: 'Tone levels', min: 2, max: 6, step: 1, m: ['comic'] },
     { id: 'shade', l: 'Shading', min: 0, max: 1, step: .02, m: ['ink', 'hatch'] },
     { id: 'spacing', l: 'Line spacing', min: 3, max: 22, step: .5, m: ['hatch'] },
     { id: 'weight', l: 'Line weight', min: .4, max: 2.5, step: .05, m: ['hatch'] },
@@ -93,7 +103,7 @@ function buildPanel() {
   $('#modes').innerHTML = MODES.map(([k, l, svg]) => `<button class="mode" data-k="${k}"><svg viewBox="0 0 24 24">${svg}</svg>${l}</button>`).join('');
   for (const g of CTRL) for (const c of g.items) {
     const el = $('#c_' + c.id);
-    el.oninput = () => { S[c.id] = +el.value; $('#v_' + c.id).textContent = (+el.value).toFixed(c.step < 1 ? 2 : 0).replace(/\.00$/, ''); render(); };
+    el.oninput = () => { S[c.id] = +el.value; $('#v_' + c.id).textContent = (+el.value).toFixed(c.step < 1 ? 2 : 0).replace(/\.00$/, ''); render(true); };
   }
   $('#modes').onclick = (e) => { const b = e.target.closest('.mode'); if (b) { S.mode = b.dataset.k; sync(); render(); } };
   $('#paperSel').onchange = (e) => { const v = PAPERS[e.target.value]; if (v) { S.paper = v[0]; S.inkc = v[1]; sync(); render(); } };
@@ -118,6 +128,9 @@ const PRESETS = {
   'Etching': { mode: 'hatch', spacing: 6, weight: 1, wobble: 1.2, shade: .5, colour: 0, grain: .35, paper: '#efe6d2', inkc: '#3b3631' },
   'Blueprint': { mode: 'ink', thr: .55, sharp: 1.4, shade: .35, colour: 0, grain: .2, paper: '#1d4e89', inkc: '#e8f1ff' },
   'Chalk': { mode: 'charcoal', detail: 10, strength: 1.1, contrast: 1.3, colour: 0, grain: .9, paper: '#27332e', inkc: '#f1f3ee' },
+  'Stipple': { mode: 'stipple', dens: 1.6, dsize: 1.5, contrast: 1.35, colour: 0, grain: .3, paper: '#fbfbfa', inkc: '#1d1f24' },
+  'Linocut': { mode: 'linocut', cut: .34, carve: 7, contrast: 1.3, colour: 0, grain: .5, paper: '#efe6d2', inkc: '#17120f' },
+  'Comic': { mode: 'comic', levels: 4, thr: .5, sharp: 1.5, colour: .9, grain: .25, paper: '#fbfbfa', inkc: '#1d1f24' },
   'Pop print': { mode: 'halftone', cell: 10, angle: 45, gain: 1.1, colour: 1, grain: .3, paper: '#f6f0e3', inkc: '#1d1f24' },
   'Colour pencil': { mode: 'pencil', detail: 7, strength: .9, colour: .85, grain: .6, paper: '#fbfbfa', inkc: '#2a2622' },
 };
@@ -154,8 +167,8 @@ function sample() {
 }
 
 // ---------- engine ----------
-function prep() {
-  const sc = Math.min(1, S.quality / Math.max(img.width, img.height));
+function prep(q) {
+  const sc = Math.min(1, q / Math.max(img.width, img.height));
   const w = Math.max(2, Math.round(img.width * sc)), h = Math.max(2, Math.round(img.height * sc));
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
   const px = g.getImageData(0, 0, w, h).data, n = w * h, gray = new Float32Array(n), R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
@@ -168,7 +181,7 @@ function prep() {
   for (let i = 0; i < n; i++) fineB[i] = (fineB[i] - lo) / (hi - lo || 1);
   lo = 1; hi = 0; for (let i = 0; i < n; i++) { lo = Math.min(lo, wobB[i]); hi = Math.max(hi, wobB[i]); }
   for (let i = 0; i < n; i++) wobB[i] = (wobB[i] - lo) / (hi - lo || 1);
-  cache = { w, h, n, k, gray, R: blur(R, w, h, soft), G: blur(G, w, h, soft), B: blur(B, w, h, soft), fine: fineB, wob: wobB };
+  cache = { q, w, h, n, k, gray, R: blur(R, w, h, soft), G: blur(G, w, h, soft), B: blur(B, w, h, soft), fine: fineB, wob: wobB };
 }
 function tone(c) {
   const g = new Float32Array(c.n), b = S.bright, ct = S.contrast;
@@ -225,6 +238,35 @@ function mHalf(c, g) {
   }
   return v;
 }
+function mStipple(c, g) {
+  const sm = blur(g, c.w, c.h, 1.3 * c.k), v = new Float32Array(c.n).fill(1), cell = Math.max(2, 3.4 * c.k / Math.sqrt(S.dens)), R = S.dsize * c.k * .85, r = rng(S.seed + 101);
+  for (let cy = 0; cy < c.h; cy += cell) for (let cx = 0; cx < c.w; cx += cell) {
+    const px = Math.min(c.w - 1, cx + cell / 2 | 0), py = Math.min(c.h - 1, cy + cell / 2 | 0), d = 1 - sm[py * c.w + px];
+    if (r() > clamp(Math.pow(d, 1.15) * 1.15)) continue;
+    const x = cx + r() * cell, y = cy + r() * cell, x0 = Math.max(0, Math.floor(x - R - 1)), x1 = Math.min(c.w - 1, Math.ceil(x + R + 1)), y0 = Math.max(0, Math.floor(y - R - 1)), y1 = Math.min(c.h - 1, Math.ceil(y + R + 1));
+    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { const cov = clamp(R - Math.hypot(xx + .5 - x, yy + .5 - y) + .5), i = yy * c.w + xx; if (1 - cov < v[i]) v[i] = 1 - cov; }
+  }
+  return v;
+}
+function mLino(c, g) {
+  const t = blur(g, c.w, c.h, 2 * c.k), v = new Float32Array(c.n), sp = S.carve * c.k, cut = S.cut;
+  for (let y = 0, i = 0; y < c.h; y++) for (let x = 0; x < c.w; x++, i++) {
+    const tv = t[i]; let ink = clamp((cut - tv) / (.05 + .02 * c.k) + .5);
+    if (tv < cut + .38 && ink < 1) {
+      const wob = (c.wob[i] - .5) * sp * 3 + Math.sin(x * .021 / c.k + (c.wob[i]) * 6) * sp * .35;
+      let m = ((y + wob) % sp + sp) % sp; m = Math.abs(m - sp / 2);
+      const w = sp * .5 * clamp(1 - (tv - cut) / .38) * 1.05;
+      ink = Math.max(ink, clamp(w / 2 - m + .5));
+    }
+    v[i] = 1 - ink;
+  }
+  return v;
+}
+function mComic(c, g) {
+  const t = blur(g, c.w, c.h, 2.2 * c.k), ed = edges(c, g, 1.2 * c.k, S.thr, S.sharp), v = new Float32Array(c.n), L = Math.round(S.levels);
+  for (let i = 0; i < c.n; i++) { const band = Math.min(L - 1, Math.floor(clamp(t[i]) * L)); v[i] = (.12 + .88 * band / (L - 1)) * (.35 + .65 * ed[i]); }
+  return v;
+}
 function compose(c, v) {
   const P = hex(S.paper), K = hex(S.inkc), id = ctx.createImageData(c.w, c.h), d = id.data, gr = S.grain, col = S.colour;
   const dark = (P[0] + P[1] + P[2]) < (K[0] + K[1] + K[2]);
@@ -246,16 +288,20 @@ function compose(c, v) {
 }
 
 // ---------- render loop ----------
-function render() {
+let fast = false, settle = 0;
+function render(drag) {
   if (!img) return;
+  fast = !!drag; clearTimeout(settle); if (drag) settle = setTimeout(() => render(false), 380);
   cancelAnimationFrame(pending); $('#status').classList.add('busy'); $('#status').textContent = 'Drawing…';
   pending = requestAnimationFrame(() => setTimeout(() => {
     const t0 = performance.now();
-    if (!cache) prep();
+    const q = fast ? Math.min(S.quality, 760) : S.quality;
+    if (!cache || cache.q !== q) prep(q);
     const c = cache, g = tone(c);
     let v;
-    switch (S.mode) { case 'pencil': v = mPencil(c, g, false); break; case 'charcoal': v = mPencil(c, g, true); break; case 'ink': v = mInk(c, g); break; case 'hatch': v = mHatch(c, g); break; default: v = mHalf(c, g); }
+    switch (S.mode) { case 'pencil': v = mPencil(c, g, false); break; case 'charcoal': v = mPencil(c, g, true); break; case 'ink': v = mInk(c, g); break; case 'hatch': v = mHatch(c, g); break; case 'stipple': v = mStipple(c, g); break; case 'linocut': v = mLino(c, g); break; case 'comic': v = mComic(c, g); break; default: v = mHalf(c, g); }
     compose(c, v);
+    persist();
     $('#status').classList.remove('busy'); $('#status').textContent = `${c.w} × ${c.h} · ${Math.round(performance.now() - t0)} ms`;
   }, 16));
 }
@@ -264,7 +310,6 @@ function render() {
 $('#file').onchange = (e) => loadFile(e.target.files[0]);
 $('#btnPng').onclick = () => out.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `sketchify-${S.mode}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); });
 $('#btnCopy').onclick = () => out.toBlob(async (b) => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); $('#btnCopy').textContent = 'Copied ✓'; } catch (e) { $('#btnCopy').textContent = 'Not allowed'; } setTimeout(() => $('#btnCopy').textContent = 'Copy', 1500); });
-$('#cmp').oninput = (e) => { orig.style.clipPath = `inset(0 ${100 - e.target.value}% 0 0)`; };
 $('#btnTheme').onclick = () => { const d = document.documentElement, cur = d.dataset.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'), n = cur === 'dark' ? 'light' : 'dark'; d.dataset.theme = n; try { localStorage.setItem('sketchify.theme', n); } catch (e) {} };
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('on'); }));
@@ -272,6 +317,22 @@ const drop = $('#drop');
 addEventListener('drop', (e) => loadFile(e.dataTransfer.files[0]));
 addEventListener('paste', (e) => { const it = [...(e.clipboardData || {}).items || []].find((i) => /^image\//.test(i.type)); if (it) loadFile(it.getAsFile()); });
 
+$('#btnSurprise').onclick = () => {
+  const r = Math.random, pick = (a) => a[Math.floor(r() * a.length)], pp = pick(Object.values(PAPERS));
+  S = Object.assign({}, D, { quality: S.quality, seed: Math.floor(r() * 99999) }, { mode: pick(ALL), paper: pp[0], inkc: pp[1], detail: 4 + r() * 18, strength: .8 + r() * .7, contrast: 1 + r() * .6, thr: .4 + r() * .25, sharp: .8 + r() * 1.2, spacing: 5 + r() * 6, weight: .8 + r() * 1, cell: 6 + r() * 10, angle: Math.floor(r() * 90), colour: r() > .55 ? r() : 0, grain: .2 + r() * .6, dens: .7 + r() * 1.2, dsize: .9 + r() * 1.2, cut: .28 + r() * .15, carve: 5 + r() * 6, levels: 3 + Math.floor(r() * 3) });
+  sync(); render();
+};
+let zoom100 = false;
+$('#btnZoom').onclick = () => { zoom100 = !zoom100; $('#stage').classList.toggle('z100', zoom100); $('#btnZoom').textContent = zoom100 ? 'Fit' : '100%'; };
+$('#btnJpg').onclick = () => out.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `sketchify-${S.mode}.jpg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/jpeg', .93);
+const frame = $('#frame'), split = $('#split');
+const setCmp = (v) => { v = clamp(v, 0, 100); $('#cmp').value = v; orig.style.clipPath = `inset(0 ${100 - v}% 0 0)`; split.style.left = v + '%'; split.classList.toggle('hide', v <= 0 || v >= 100); };
+$('#cmp').oninput = (e) => setCmp(+e.target.value);
+let dragging = false;
+frame.addEventListener('pointerdown', (e) => { dragging = true; frame.setPointerCapture(e.pointerId); const b = frame.getBoundingClientRect(); setCmp((e.clientX - b.left) / b.width * 100); });
+frame.addEventListener('pointermove', (e) => { if (!dragging) return; const b = frame.getBoundingClientRect(); setCmp((e.clientX - b.left) / b.width * 100); });
+frame.addEventListener('pointerup', () => { dragging = false; });
+addEventListener('keydown', (e) => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return; if (e.key === 's') $('#btnSurprise').click(); if (e.key === 'c') setCmp(+$('#cmp').value > 0 ? 0 : 50); });
 buildPanel(); sync(); sample();
 window.__sketchify = { get S() { return S; }, set: (o) => { Object.assign(S, o); sync(); render(); } };
 })();

@@ -20,16 +20,21 @@
 
 ## ✨ Features
 
-- **Five drawing engines** written from scratch on the Canvas 2D pixel buffer — no WebGL, no libraries:
+- **Eight drawing engines** written from scratch on the Canvas 2D pixel buffer — no WebGL, no libraries:
   - **Pencil** – colour-dodge graphite with tonal shading and pencil-tooth grain
   - **Charcoal** – heavy, smudged, high-contrast tone
   - **Ink** – XDoG (extended difference-of-Gaussians) line extraction with soft shading
   - **Crosshatch** – four-angle hatching driven by tone, with hand wobble and edge lines
+  - **Stipple** – jittered dot placement whose density follows the tones
+  - **Linocut** – solid blacks plus wavy carved lines in the mid-tones
+  - **Comic** – posterised tone bands with bold ink outlines
   - **Halftone** – rotated-screen dots, optional colour from the photo
-- **8 one-click looks**: Graphite, Charcoal, Ink wash, Etching, Blueprint, Chalk, Pop print, Colour pencil.
+- **11 one-click looks** plus **🎲 Surprise me** (random style, paper and settings).
 - Paper & ink presets (warm paper, kraft, blueprint, chalkboard, newsprint) or any custom colours.
-- **Before / after** slider, live parameters per style, resolution up to 3200 px.
-- **Drag & drop, paste (Ctrl/⌘+V) or open** an image; export **PNG** or copy to the clipboard.
+- **Fast previews while you drag sliders** (renders small, then sharpens when you let go).
+- **Drag on the image to compare** with the original, 100 % zoom, resolution up to 3200 px.
+- **Drag & drop, paste (Ctrl/⌘+V) or open** an image; export **PNG / JPG** or copy to the clipboard. Settings are remembered.
+- Keyboard: **S** surprise · **C** compare.
 - Light/dark UI. 100 % local — your photos are never uploaded.
 
 ## 🖼️ Looks
@@ -45,6 +50,9 @@
 | Pencil | `min(1, gray / (1 − blur(1 − gray)))` colour dodge + tonal underlay |
 | Ink | `S = (1+p)·G(σ) − p·G(1.6σ)` thresholded with a `tanh` soft step |
 | Hatch | Four rotated line fields gated by darkness thresholds, wobbled by low-frequency noise |
+| Stipple | One jittered dot per grid cell, kept with probability ∝ darkness^1.15 |
+| Linocut | Smooth threshold for solid black + wobbling carve lines whose width follows tone |
+| Comic | Blurred tone quantised into N bands, multiplied by XDoG outlines |
 | Halftone | Rotated grid, dot radius ∝ √darkness sampled from a blurred copy |
 | Paper | Seeded fine noise modulates ink density and paper tone |
 
@@ -75,7 +83,7 @@ sketchify/
 ## 🗺️ Roadmap
 
 - [ ] Web Worker rendering for huge images
-- [ ] Stipple and linocut styles
+- [ ] Crop and rotate
 - [ ] Batch mode (folder → sketches)
 - [ ] Shareable settings link
 

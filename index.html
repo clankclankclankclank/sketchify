@@ -15,8 +15,10 @@
   <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="30" height="30"><b>Sketchify</b><span class="tag">photo → drawing</span></a>
   <div class="presets" id="presets" role="group" aria-label="Looks"></div>
   <div class="actions">
+    <button class="btn ghost" id="btnSurprise" title="Random look (S)">🎲 Surprise</button>
     <label class="btn ghost" for="file">Open image</label><input id="file" type="file" accept="image/*" hidden>
     <button class="btn ghost" id="btnCopy">Copy</button>
+    <button class="btn ghost" id="btnJpg">JPG</button>
     <button class="btn primary" id="btnPng">Download PNG</button>
     <button class="icon" id="btnTheme" title="Toggle theme" aria-label="Toggle theme">◐</button>
   </div>
@@ -24,10 +26,10 @@
 <main class="app">
   <aside class="panel" id="panel"></aside>
   <section class="stage" id="stage">
-    <div class="bar"><span id="status" class="status">Ready</span><span class="grow"></span><label class="cmp">Before / after <input type="range" id="cmp" min="0" max="100" value="0"></label></div>
-    <div class="canvasWrap"><div class="frame" id="frame"><canvas id="out"></canvas><canvas id="orig"></canvas></div></div>
+    <div class="bar"><span id="status" class="status">Ready</span><span class="grow"></span><button class="mini" id="btnZoom">100%</button><label class="cmp">Before / after <input type="range" id="cmp" min="0" max="100" value="0"></label></div>
+    <div class="canvasWrap"><div class="frame" id="frame"><canvas id="out"></canvas><canvas id="orig"></canvas><div class="split hide" id="split"></div></div></div>
     <div class="drop" id="drop">Drop an image to sketch it</div>
-    <footer class="foot">Everything runs locally in your browser — images are never uploaded. Tip: drop, paste (Ctrl/⌘+V) or open a photo.</footer>
+    <footer class="foot">Everything runs locally in your browser — images are never uploaded. Drop, paste (Ctrl/⌘+V) or open a photo · S = surprise · C = compare · drag on the image to reveal the original.</footer>
   </section>
 </main>
 <script src="app.js"></script>
