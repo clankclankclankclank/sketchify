@@ -331,6 +331,7 @@ function render(drag) {
 }
 
 // ---------- IO ----------
+$('#btnSvg').onclick=()=>{try{if(!img||$('#status').classList.contains('busy'))throw Error('Wait for the drawing to finish.');const scale=Math.min(1,1024/Math.max(out.width,out.height)),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(out.width*scale));cv.height=Math.max(1,Math.round(out.height*scale));const g=cv.getContext('2d');g.drawImage(out,0,0,cv.width,cv.height);const svg=window.SketchVector.vectorize(g.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,S.paper,S.inkc);const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})),a=document.createElement('a');a.href=url;a.download='sketchify-'+S.mode+'.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$('#status').textContent='Monochrome SVG exported.'}catch(e){$('#status').textContent=e.message}};
 $('#file').onchange = (e) => loadFile(e.target.files[0]);
 $('#btnPng').onclick = () => out.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `sketchify-${S.mode}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); });
 $('#btnCopy').onclick = () => out.toBlob(async (b) => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); $('#btnCopy').textContent = 'Copied ✓'; } catch (e) { $('#btnCopy').textContent = 'Not allowed'; } setTimeout(() => $('#btnCopy').textContent = 'Copy', 1500); });
