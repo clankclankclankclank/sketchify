@@ -1,0 +1,23 @@
+name: Upgrade verification
+on:
+  push:
+    branches: ['upgrade/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --check app.js && node --test tests/*.test.cjs
+      - name: Browser workflow smoke test
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" playwright@1.58.2
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+          python3 -m http.server 4173 --bind 127.0.0.1 > /tmp/upgrade-preview.log 2>&1 &
+          for i in {1..20}; do curl -fs http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright/index.mjs" node tests/browser-smoke.mjs

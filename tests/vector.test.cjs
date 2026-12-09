@@ -1,0 +1,3 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const {vectorize}=require('../vector.js');
+test('vector output is editable path, not raster',()=>{const a=Uint8Array.from([0,0,0,255,0,0,0,255,255,255,255,255]);const s=vectorize(a,3,1,'#ffffff','#000000');assert.match(s,/M0 0h2v1h-2Z/);assert.doesNotMatch(s,/<image/);});
+test('rejects injected colors and invalid dimensions',()=>{assert.throws(()=>vectorize(new Uint8Array(4),1,1,'<script>','#000000'));assert.throws(()=>vectorize(new Uint8Array(4),2,2,'#ffffff','#000000'));});
