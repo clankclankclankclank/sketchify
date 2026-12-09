@@ -1,0 +1,277 @@
+/* Sketchify — photo -> pencil / charcoal / ink / crosshatch / halftone. Pure canvas, no build, no uploads. */
+(() => {
+'use strict';
+const $ = (s) => document.querySelector(s);
+const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+
+// ---------- gaussian blur (3 box passes, edge-clamped) ----------
+function boxes(sigma, n) {
+  const wi = Math.sqrt(12 * sigma * sigma / n + 1); let wl = Math.floor(wi); if (wl % 2 === 0) wl--;
+  const wu = wl + 2, m = Math.round((12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4));
+  return Array.from({ length: n }, (_, i) => (i < m ? wl : wu));
+}
+function boxH(s, d, w, h, r) {
+  const k = 1 / (r + r + 1);
+  for (let i = 0; i < h; i++) {
+    let ti = i * w, li = ti, ri = ti + r; const fv = s[ti], lv = s[ti + w - 1]; let v = (r + 1) * fv;
+    for (let j = 0; j < r; j++) v += s[ti + j];
+    for (let j = 0; j <= r; j++) { v += s[ri++] - fv; d[ti++] = v * k; }
+    for (let j = r + 1; j < w - r; j++) { v += s[ri++] - s[li++]; d[ti++] = v * k; }
+    for (let j = w - r; j < w; j++) { v += lv - s[li++]; d[ti++] = v * k; }
+  }
+}
+function boxV(s, d, w, h, r) {
+  const k = 1 / (r + r + 1);
+  for (let i = 0; i < w; i++) {
+    let ti = i, li = ti, ri = ti + r * w; const fv = s[ti], lv = s[ti + w * (h - 1)]; let v = (r + 1) * fv;
+    for (let j = 0; j < r; j++) v += s[ti + j * w];
+    for (let j = 0; j <= r; j++) { v += s[ri] - fv; ri += w; d[ti] = v * k; ti += w; }
+    for (let j = r + 1; j < h - r; j++) { v += s[ri] - s[li]; ri += w; li += w; d[ti] = v * k; ti += w; }
+    for (let j = h - r; j < h; j++) { v += lv - s[li]; li += w; d[ti] = v * k; ti += w; }
+  }
+}
+function blur(src, w, h, sigma) {
+  const a = Float32Array.from(src); if (sigma < .4) return a;
+  const b = new Float32Array(a.length), lim = Math.floor(Math.min(w, h) / 2) - 1;
+  for (const bw of boxes(sigma, 3)) { const r = Math.min(lim, (bw - 1) >> 1); boxH(a, b, w, h, r); boxV(b, a, w, h, r); }
+  return a;
+}
+function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------- state ----------
+const PAPERS = { 'Warm paper': ['#f6f0e3', '#2a2622'], 'White': ['#fbfbfa', '#1d1f24'], 'Sketchbook': ['#efe6d2', '#3b3631'], 'Kraft': ['#c9a57a', '#2b1d12'], 'Blueprint': ['#1d4e89', '#e8f1ff'], 'Chalkboard': ['#27332e', '#f1f3ee'], 'Newsprint': ['#d9d6cc', '#202020'] };
+const D = { mode: 'pencil', detail: 9, strength: 1, bright: 0, contrast: 1.15, thr: .5, sharp: 1, spacing: 7, weight: 1, wobble: 1, cell: 9, angle: 45, gain: 1, colour: 0, grain: .45, shade: .5, paper: '#f6f0e3', inkc: '#2a2622', quality: 1400, seed: 11 };
+let S = Object.assign({}, D);
+const MODES = [
+  ['pencil', 'Pencil', '<path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M14 6l4 4"/>'],
+  ['charcoal', 'Charcoal', '<path d="M5 18c3-8 7-12 14-13-1 7-5 11-12 14z"/>'],
+  ['ink', 'Ink', '<path d="M12 3c4 5 6 8 6 11a6 6 0 01-12 0c0-3 2-6 6-11z"/>'],
+  ['hatch', 'Crosshatch', '<path d="M4 8l8-4M4 14l12-6M4 20l16-8M10 20l10-5M16 20l4-2"/>'],
+  ['halftone', 'Halftone', '<circle cx="6" cy="6" r="2"/><circle cx="14" cy="6" r="1.2"/><circle cx="6" cy="14" r="1.2"/><circle cx="14" cy="14" r="2.6"/><circle cx="19" cy="19" r="1.6"/>'],
+];
+const ALL = ['pencil', 'charcoal', 'ink', 'hatch', 'halftone'];
+const CTRL = [
+  { sec: 'Tone', items: [
+    { id: 'bright', l: 'Brightness', min: -.4, max: .4, step: .01 },
+    { id: 'contrast', l: 'Contrast', min: .5, max: 2.5, step: .01 },
+  ]},
+  { sec: 'Line work', items: [
+    { id: 'detail', l: 'Softness / detail', min: 1, max: 40, step: .5, m: ['pencil', 'charcoal', 'ink'] },
+    { id: 'strength', l: 'Strength', min: .3, max: 2, step: .01, m: ['pencil', 'charcoal'] },
+    { id: 'thr', l: 'Line threshold', min: .2, max: .9, step: .01, m: ['ink'] },
+    { id: 'sharp', l: 'Edge sharpness', min: .3, max: 3, step: .05, m: ['ink'] },
+    { id: 'shade', l: 'Shading', min: 0, max: 1, step: .02, m: ['ink', 'hatch'] },
+    { id: 'spacing', l: 'Line spacing', min: 3, max: 22, step: .5, m: ['hatch'] },
+    { id: 'weight', l: 'Line weight', min: .4, max: 2.5, step: .05, m: ['hatch'] },
+    { id: 'wobble', l: 'Hand wobble', min: 0, max: 3, step: .05, m: ['hatch'] },
+    { id: 'cell', l: 'Dot size', min: 4, max: 30, step: .5, m: ['halftone'] },
+    { id: 'angle', l: 'Screen angle (°)', min: 0, max: 90, step: 1, m: ['halftone'] },
+    { id: 'gain', l: 'Dot gain', min: .5, max: 1.6, step: .02, m: ['halftone'] },
+  ]},
+  { sec: 'Colour & texture', items: [
+    { id: 'colour', l: 'Colour from photo', min: 0, max: 1, step: .02 },
+    { id: 'grain', l: 'Paper / pencil grain', min: 0, max: 1, step: .02 },
+  ]},
+];
+
+// ---------- DOM ----------
+const out = $('#out'), orig = $('#orig'), ctx = out.getContext('2d', { willReadFrequently: true }), octx = orig.getContext('2d');
+let img = null, cache = null, pending = 0, busy = false;
+
+function buildPanel() {
+  const p = $('#panel');
+  let h = '<div class="sec"><h3>Style</h3><div class="modes" id="modes"></div></div>';
+  for (const g of CTRL) {
+    h += `<div class="sec"><h3>${g.sec}</h3>` + g.items.map((c) => `<div class="f" data-m="${(c.m || ALL).join(' ')}"><label for="c_${c.id}">${c.l}<span class="val" id="v_${c.id}"></span></label><input type="range" id="c_${c.id}" min="${c.min}" max="${c.max}" step="${c.step}"></div>`).join('') + '</div>';
+  }
+  h += `<div class="sec"><h3>Paper &amp; ink</h3><div class="f"><label>Paper preset</label><select id="paperSel">${Object.keys(PAPERS).map((k) => `<option>${k}</option>`).join('')}<option>Custom</option></select></div>
+  <div class="cols"><div class="f"><label>Paper</label><input type="color" id="paperC"></div><div class="f"><label>Ink</label><input type="color" id="inkC"></div></div></div>
+  <div class="sec"><h3>Output</h3><div class="f"><label>Resolution</label><select id="qual"><option value="900">Fast · 900 px</option><option value="1400">Standard · 1400 px</option><option value="2200">High · 2200 px</option><option value="3200">Ultra · 3200 px</option></select></div>
+  <div class="cols"><button class="mini" id="reseed">↻ New texture</button><button class="mini" id="reset">Reset</button></div></div>`;
+  p.innerHTML = h;
+  $('#modes').innerHTML = MODES.map(([k, l, svg]) => `<button class="mode" data-k="${k}"><svg viewBox="0 0 24 24">${svg}</svg>${l}</button>`).join('');
+  for (const g of CTRL) for (const c of g.items) {
+    const el = $('#c_' + c.id);
+    el.oninput = () => { S[c.id] = +el.value; $('#v_' + c.id).textContent = (+el.value).toFixed(c.step < 1 ? 2 : 0).replace(/\.00$/, ''); render(); };
+  }
+  $('#modes').onclick = (e) => { const b = e.target.closest('.mode'); if (b) { S.mode = b.dataset.k; sync(); render(); } };
+  $('#paperSel').onchange = (e) => { const v = PAPERS[e.target.value]; if (v) { S.paper = v[0]; S.inkc = v[1]; sync(); render(); } };
+  $('#paperC').oninput = (e) => { S.paper = e.target.value; $('#paperSel').value = 'Custom'; render(); };
+  $('#inkC').oninput = (e) => { S.inkc = e.target.value; $('#paperSel').value = 'Custom'; render(); };
+  $('#qual').onchange = (e) => { S.quality = +e.target.value; cache = null; render(); };
+  $('#reseed').onclick = () => { S.seed = Math.floor(Math.random() * 99999); cache = null; render(); };
+  $('#reset').onclick = () => { S = Object.assign({}, D); sync(); cache = null; render(); };
+}
+function sync() {
+  for (const g of CTRL) for (const c of g.items) { const el = $('#c_' + c.id); el.value = S[c.id]; $('#v_' + c.id).textContent = (+S[c.id]).toFixed(c.step < 1 ? 2 : 0).replace(/\.00$/, ''); }
+  document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('on', b.dataset.k === S.mode));
+  document.querySelectorAll('.f[data-m]').forEach((f) => f.classList.toggle('hide', !f.dataset.m.split(' ').includes(S.mode)));
+  $('#paperC').value = S.paper; $('#inkC').value = S.inkc; $('#qual').value = S.quality;
+  const m = Object.entries(PAPERS).find(([, v]) => v[0] === S.paper && v[1] === S.inkc); $('#paperSel').value = m ? m[0] : 'Custom';
+}
+
+const PRESETS = {
+  'Graphite': { mode: 'pencil', detail: 9, strength: 1, contrast: 1.15, colour: 0, grain: .5, paper: '#f6f0e3', inkc: '#2a2622' },
+  'Charcoal': { mode: 'charcoal', detail: 12, strength: 1.2, contrast: 1.3, colour: 0, grain: .8, paper: '#efe6d2', inkc: '#1a1816' },
+  'Ink wash': { mode: 'ink', thr: .5, sharp: 1.2, shade: .5, colour: 0, grain: .25, paper: '#fbfbfa', inkc: '#1d1f24' },
+  'Etching': { mode: 'hatch', spacing: 6, weight: 1, wobble: 1.2, shade: .5, colour: 0, grain: .35, paper: '#efe6d2', inkc: '#3b3631' },
+  'Blueprint': { mode: 'ink', thr: .55, sharp: 1.4, shade: .35, colour: 0, grain: .2, paper: '#1d4e89', inkc: '#e8f1ff' },
+  'Chalk': { mode: 'charcoal', detail: 10, strength: 1.1, contrast: 1.3, colour: 0, grain: .9, paper: '#27332e', inkc: '#f1f3ee' },
+  'Pop print': { mode: 'halftone', cell: 10, angle: 45, gain: 1.1, colour: 1, grain: .3, paper: '#f6f0e3', inkc: '#1d1f24' },
+  'Colour pencil': { mode: 'pencil', detail: 7, strength: .9, colour: .85, grain: .6, paper: '#fbfbfa', inkc: '#2a2622' },
+};
+for (const [n, p] of Object.entries(PRESETS)) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { S = Object.assign({}, D, { quality: S.quality, seed: S.seed }, p); sync(); render(); }; $('#presets').appendChild(b); }
+
+// ---------- image loading ----------
+function setImage(im) {
+  img = im; cache = null;
+  octx.canvas.width = im.width; octx.canvas.height = im.height;
+  render();
+}
+function loadFile(f) {
+  if (!f || !/^image\//.test(f.type)) return;
+  const u = URL.createObjectURL(f), im = new Image();
+  im.onload = () => { setImage(im); URL.revokeObjectURL(u); }; im.src = u;
+}
+function sample() {
+  const W = 1400, H = 940, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), r = rng(5);
+  let gr = g.createLinearGradient(0, 0, 0, H * .62); gr.addColorStop(0, '#6aa3d6'); gr.addColorStop(1, '#fbe3b8'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  gr = g.createRadialGradient(W * .72, H * .3, 5, W * .72, H * .3, 220); gr.addColorStop(0, '#fffbe8'); gr.addColorStop(.25, '#ffe9a8'); gr.addColorStop(1, 'rgba(255,225,150,0)'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#fffdf2'; g.beginPath(); g.arc(W * .72, H * .3, 46, 0, 7); g.fill();
+  const ridge = (base, amp, col1, col2, seed, rough) => {
+    const rr = rng(seed), ph = [rr() * 9, rr() * 9, rr() * 9]; g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 6) { const y = base - amp * (Math.sin(x * .0042 + ph[0]) * .55 + Math.sin(x * .011 + ph[1]) * .3 + Math.sin(x * .031 + ph[2]) * rough); g.lineTo(x, y); }
+    g.lineTo(W, H); g.closePath(); const gg = g.createLinearGradient(0, base - amp, 0, base + 60); gg.addColorStop(0, col1); gg.addColorStop(1, col2); g.fillStyle = gg; g.fill();
+  };
+  ridge(H * .46, 150, '#e7eef7', '#8fa6c4', 2, .12); ridge(H * .55, 120, '#9bb0a0', '#52705f', 3, .15); ridge(H * .62, 80, '#4d7a58', '#2f5a41', 4, .2);
+  gr = g.createLinearGradient(0, H * .64, 0, H); gr.addColorStop(0, '#9ec4d8'); gr.addColorStop(1, '#27506b'); g.fillStyle = gr; g.fillRect(0, H * .64, W, H);
+  g.globalAlpha = .35; g.fillStyle = '#fff'; for (let i = 0; i < 90; i++) g.fillRect(r() * W, H * .66 + r() * H * .3, 40 + r() * 120, 2); g.globalAlpha = 1;
+  g.fillStyle = '#8a6a48'; g.beginPath(); g.moveTo(0, H); g.lineTo(0, H * .82); g.quadraticCurveTo(W * .3, H * .74, W * .52, H * .86); g.lineTo(W * .6, H); g.fill();
+  const pine = (x, y, s) => { g.fillStyle = '#1f3d2b'; g.fillRect(x - s * .04, y, s * .08, s * .3); for (let i = 0; i < 5; i++) { const w = s * (.16 + i * .07), yy = y - s * (.9 - i * .17); g.beginPath(); g.moveTo(x, yy - s * .3); g.lineTo(x + w, yy + s * .12); g.lineTo(x - w, yy + s * .12); g.fill(); } };
+  pine(W * .12, H * .9, 330); pine(W * .24, H * .93, 250); pine(W * .88, H * .88, 300); pine(W * .78, H * .93, 200); pine(W * .05, H * .97, 200);
+  const im = new Image(); im.onload = () => setImage(im); im.src = c.toDataURL();
+}
+
+// ---------- engine ----------
+function prep() {
+  const sc = Math.min(1, S.quality / Math.max(img.width, img.height));
+  const w = Math.max(2, Math.round(img.width * sc)), h = Math.max(2, Math.round(img.height * sc));
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+  const px = g.getImageData(0, 0, w, h).data, n = w * h, gray = new Float32Array(n), R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const r = px[i * 4] / 255, gg = px[i * 4 + 1] / 255, b = px[i * 4 + 2] / 255; R[i] = r; G[i] = gg; B[i] = b; gray[i] = .299 * r + .587 * gg + .114 * b; }
+  const k = Math.max(w, h) / 1000, soft = 2.2 * k;
+  const nr = rng(S.seed), fine = new Float32Array(n), wob = new Float32Array(n);
+  for (let i = 0; i < n; i++) { fine[i] = nr(); wob[i] = nr(); }
+  const fineB = blur(fine, w, h, .7), wobB = blur(wob, w, h, 26 * k);
+  let lo = 1, hi = 0; for (let i = 0; i < n; i++) { lo = Math.min(lo, fineB[i]); hi = Math.max(hi, fineB[i]); }
+  for (let i = 0; i < n; i++) fineB[i] = (fineB[i] - lo) / (hi - lo || 1);
+  lo = 1; hi = 0; for (let i = 0; i < n; i++) { lo = Math.min(lo, wobB[i]); hi = Math.max(hi, wobB[i]); }
+  for (let i = 0; i < n; i++) wobB[i] = (wobB[i] - lo) / (hi - lo || 1);
+  cache = { w, h, n, k, gray, R: blur(R, w, h, soft), G: blur(G, w, h, soft), B: blur(B, w, h, soft), fine: fineB, wob: wobB };
+}
+function tone(c) {
+  const g = new Float32Array(c.n), b = S.bright, ct = S.contrast;
+  for (let i = 0; i < c.n; i++) g[i] = clamp((c.gray[i] - .5) * ct + .5 + b);
+  return g;
+}
+function mPencil(c, g, charcoal) {
+  const inv = new Float32Array(c.n); for (let i = 0; i < c.n; i++) inv[i] = 1 - g[i];
+  const bl = blur(inv, c.w, c.h, S.detail * .55 * c.k + .5), v = new Float32Array(c.n), st = S.strength;
+  for (let i = 0; i < c.n; i++) {
+    let d = clamp(g[i] / (1.004 - bl[i]));
+    d = Math.pow(d, 1 + (st - 1) * 1.2 + (charcoal ? .9 : 0));
+    d *= 1 - (1 - g[i]) * (charcoal ? .25 : .55) * Math.min(st, 1.6);
+    if (charcoal) d = d * .72 + g[i] * .28 * (1 - st * .3);
+    v[i] = clamp(d);
+  }
+  if (charcoal) { const sm = blur(v, c.w, c.h, 1.4 * c.k); for (let i = 0; i < c.n; i++) v[i] = clamp(v[i] * .55 + sm[i] * .45); }
+  return v;
+}
+function edges(c, g, s, thr, p) {
+  const g1 = blur(g, c.w, c.h, s), g2 = blur(g, c.w, c.h, s * 1.6), v = new Float32Array(c.n), ph = 12 * p;
+  for (let i = 0; i < c.n; i++) { const e = (1 + 22) * g1[i] - 22 * g2[i]; v[i] = e >= thr ? 1 : clamp(1 + Math.tanh(ph * (e - thr))); }
+  return v;
+}
+function mInk(c, g) {
+  const v = edges(c, g, (S.detail * .2 + .6) * c.k, S.thr, S.sharp), sm = blur(g, c.w, c.h, 3 * c.k);
+  for (let i = 0; i < c.n; i++) { const d = Math.pow(1 - sm[i], 1.6) * S.shade * .65; v[i] = clamp(v[i] * (1 - d) ); }
+  return v;
+}
+function mHatch(c, g) {
+  const sm = blur(g, c.w, c.h, 1.5 * c.k), ed = edges(c, g, 1.1 * c.k, .5, 1), v = new Float32Array(c.n), sp = S.spacing * c.k, wt = S.weight * c.k * 1.5;
+  const ang = [Math.PI / 4, -Math.PI / 4, 0, Math.PI / 2].map((a) => [Math.cos(a), Math.sin(a)]), th = [.26, .45, .63, .8].map((t) => t * (1.25 - S.shade * .5));
+  const wa = S.wobble * 2.2 * c.k;
+  for (let y = 0, i = 0; y < c.h; y++) for (let x = 0; x < c.w; x++, i++) {
+    const d = 1 - sm[i]; let cov = 0;
+    for (let l = 0; l < 4; l++) {
+      if (d <= th[l]) break;
+      const t = x * ang[l][0] + y * ang[l][1] + (c.wob[i] - .5) * wa * 6 + (c.fine[i] - .5) * wa * .5;
+      let m = ((t % sp) + sp) % sp; m = Math.abs(m - sp / 2);
+      const w = wt * (.55 + Math.min(1, (d - th[l]) * 2.4));
+      cov = Math.max(cov, clamp(w / 2 - m + .5));
+    }
+    v[i] = clamp(1 - cov) * (1 - (1 - ed[i]) * .9 * (.4 + S.shade * .6));
+  }
+  return v;
+}
+function mHalf(c, g) {
+  const cell = S.cell * c.k, bl = blur(g, c.w, c.h, cell * .45), a = S.angle * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), v = new Float32Array(c.n);
+  for (let y = 0, i = 0; y < c.h; y++) for (let x = 0; x < c.w; x++, i++) {
+    const u = x * ca + y * sa, w2 = -x * sa + y * ca, cu = (Math.floor(u / cell) + .5) * cell, cw = (Math.floor(w2 / cell) + .5) * cell;
+    const sx = clamp(Math.round(cu * ca - cw * sa), 0, c.w - 1), sy = clamp(Math.round(cu * sa + cw * ca), 0, c.h - 1);
+    const d = 1 - bl[sy * c.w + sx], r = cell * .74 * Math.sqrt(clamp(d)) * S.gain, dist = Math.hypot(u - cu, w2 - cw);
+    v[i] = 1 - clamp(r - dist + .5);
+  }
+  return v;
+}
+function compose(c, v) {
+  const P = hex(S.paper), K = hex(S.inkc), id = ctx.createImageData(c.w, c.h), d = id.data, gr = S.grain, col = S.colour;
+  const dark = (P[0] + P[1] + P[2]) < (K[0] + K[1] + K[2]);
+  for (let i = 0; i < c.n; i++) {
+    const nz = c.fine[i];
+    let ink = 1 - v[i]; ink = clamp(ink * (1 - gr * .65 + gr * 1.3 * nz));
+    const j = i * 4;
+    for (let ch = 0; ch < 3; ch++) {
+      let kc = K[ch];
+      if (col > 0) { const t = (ch === 0 ? c.R : ch === 1 ? c.G : c.B)[i]; const lum = (c.R[i] + c.G[i] + c.B[i]) / 3, sat = clamp(.5 + (t - lum) * 2.4 + (lum - .5) * .2); kc = kc + (clamp(dark ? .55 + t * .45 : sat * .85) - kc) * col; }
+      let o = P[ch] + (kc - P[ch]) * ink;
+      o *= 1 + (nz - .5) * gr * .12;
+      d[j + ch] = clamp(o) * 255;
+    }
+    d[j + 3] = 255;
+  }
+  out.width = c.w; out.height = c.h; ctx.putImageData(id, 0, 0);
+  orig.width = c.w; orig.height = c.h; octx.drawImage(img, 0, 0, c.w, c.h);
+}
+
+// ---------- render loop ----------
+function render() {
+  if (!img) return;
+  cancelAnimationFrame(pending); $('#status').classList.add('busy'); $('#status').textContent = 'Drawing…';
+  pending = requestAnimationFrame(() => setTimeout(() => {
+    const t0 = performance.now();
+    if (!cache) prep();
+    const c = cache, g = tone(c);
+    let v;
+    switch (S.mode) { case 'pencil': v = mPencil(c, g, false); break; case 'charcoal': v = mPencil(c, g, true); break; case 'ink': v = mInk(c, g); break; case 'hatch': v = mHatch(c, g); break; default: v = mHalf(c, g); }
+    compose(c, v);
+    $('#status').classList.remove('busy'); $('#status').textContent = `${c.w} × ${c.h} · ${Math.round(performance.now() - t0)} ms`;
+  }, 16));
+}
+
+// ---------- IO ----------
+$('#file').onchange = (e) => loadFile(e.target.files[0]);
+$('#btnPng').onclick = () => out.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `sketchify-${S.mode}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); });
+$('#btnCopy').onclick = () => out.toBlob(async (b) => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); $('#btnCopy').textContent = 'Copied ✓'; } catch (e) { $('#btnCopy').textContent = 'Not allowed'; } setTimeout(() => $('#btnCopy').textContent = 'Copy', 1500); });
+$('#cmp').oninput = (e) => { orig.style.clipPath = `inset(0 ${100 - e.target.value}% 0 0)`; };
+$('#btnTheme').onclick = () => { const d = document.documentElement, cur = d.dataset.theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'), n = cur === 'dark' ? 'light' : 'dark'; d.dataset.theme = n; try { localStorage.setItem('sketchify.theme', n); } catch (e) {} };
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('on'); }));
+['dragleave', 'drop'].forEach((t) => addEventListener(t, (e) => { e.preventDefault(); if (t === 'drop' || e.target === drop) drop.classList.remove('on'); }));
+addEventListener('drop', (e) => loadFile(e.dataTransfer.files[0]));
+addEventListener('paste', (e) => { const it = [...(e.clipboardData || {}).items || []].find((i) => /^image\//.test(i.type)); if (it) loadFile(it.getAsFile()); });
+
+buildPanel(); sync(); sample();
+window.__sketchify = { get S() { return S; }, set: (o) => { Object.assign(S, o); sync(); render(); } };
+})();
