@@ -13,7 +13,7 @@
 <body>
 <header class="top">
   <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="30" height="30"><b>Sketchify</b><span class="tag">photo → drawing</span></a>
-  <div class="presets" id="presets" role="group" aria-label="Looks"></div>
+  <div class="presets" id="presets" role="group" aria-label="Looks"></div><div class="presets" role="group" aria-label="Portable presets"><button class="btn ghost" id="presetExport">Export preset</button><label class="btn ghost">Import preset <input id="presetImport" type="file" accept=".json,application/json" style="max-width:12rem"></label><span id="presetStatus" role="status"></span></div>
   <div class="actions">
     <button class="btn ghost" id="btnSurprise" title="Random look (S)">🎲 Surprise</button>
     <label class="btn ghost" for="file">Open image</label><input id="file" type="file" accept="image/*" hidden>

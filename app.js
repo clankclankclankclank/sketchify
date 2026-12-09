@@ -136,6 +136,30 @@ const PRESETS = {
 };
 for (const [n, p] of Object.entries(PRESETS)) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { S = Object.assign({}, D, { quality: S.quality, seed: S.seed }, p); sync(); render(); }; $('#presets').appendChild(b); }
 
+
+function validatePreset(box) {
+  if(!box || box.format!=='sketchify-preset' || box.version!==1 || !box.settings || typeof box.settings!=='object') throw Error('Invalid Sketchify preset');
+  const p=box.settings, next={...D};
+  if(!ALL.includes(p.mode))throw Error('Unknown drawing mode');
+  next.mode=p.mode;
+  for(const g of CTRL)for(const c of g.items){
+    const v=p[c.id];if(typeof v!=='number'||!Number.isFinite(v)||v<c.min||v>c.max||(c.id==='levels'&&!Number.isInteger(v)))throw Error('Invalid setting: '+c.id);
+    next[c.id]=v;
+  }
+  for(const k of ['paper','inkc']){if(typeof p[k]!=='string'||!/^#[a-f0-9]{6}$/i.test(p[k]))throw Error('Invalid color');next[k]=p[k];}
+  if(![900,1400,2200,3200].includes(p.quality)||!Number.isInteger(p.seed)||p.seed<0||p.seed>4294967295)throw Error('Invalid quality or seed');
+  next.quality=p.quality;next.seed=p.seed;return next;
+}
+$('#presetExport').onclick=()=>{
+  const file=new Blob([JSON.stringify({format:'sketchify-preset',version:1,settings:S},null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download='sketchify-'+S.mode+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+$('#presetImport').onchange=async e=>{
+  const file=e.target.files?.[0],status=$('#presetStatus');if(!file)return;
+  try{if(file.size>16384)throw Error('Preset is too large');const next=validatePreset(JSON.parse(await file.text()));S=next;cache=null;sync();persist();render();status.textContent='Preset loaded.';}
+  catch(err){status.textContent=err.message;}finally{e.target.value='';}
+};
+
 // ---------- image loading ----------
 function setImage(im) {
   img = im; cache = null;
