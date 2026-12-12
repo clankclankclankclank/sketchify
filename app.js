@@ -32,7 +32,7 @@ function boxV(s, d, w, h, r) {
   }
 }
 function blur(src, w, h, sigma) {
-  const a = Float32Array.from(src); if (sigma < .4) return a;
+  const a = Float32Array.from(src); if (sigma < .4 || w < 2 || h < 2) return a;
   const b = new Float32Array(a.length), lim = Math.floor(Math.min(w, h) / 2) - 1;
   for (const bw of boxes(sigma, 3)) { const r = Math.min(lim, (bw - 1) >> 1); boxH(a, b, w, h, r); boxV(b, a, w, h, r); }
   return a;
@@ -170,7 +170,7 @@ function setImage(im) {
 function loadFile(f) {
   if (batchBusy || !f || !/^image\//.test(f.type)) return;
   const u = URL.createObjectURL(f), im = new Image();
-  im.onload = () => { setImage(im); URL.revokeObjectURL(u); }; im.src = u;
+  im.onload = () => { try { setImage(im); } finally { URL.revokeObjectURL(u); } }; im.onerror = () => URL.revokeObjectURL(u); im.src = u;
 }
 function sample() {
   const W = 1400, H = 940, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), r = rng(5);
