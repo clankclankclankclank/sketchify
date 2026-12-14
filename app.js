@@ -385,7 +385,7 @@ frame.addEventListener('pointerdown', (e) => { if(batchBusy)return;if($('#maskMo
 frame.addEventListener('pointermove', (e) => { if(activeStroke){if(activeStroke.points.length>=2000)return;const b=out.getBoundingClientRect();activeStroke.points.push([clamp((e.clientX-b.left)/b.width),clamp((e.clientY-b.top)/b.height)]);applyMask();return;}if (!dragging) return; const b = frame.getBoundingClientRect(); setCmp((e.clientX - b.left) / b.width * 100); });
 frame.addEventListener('pointerup', () => { dragging = false;activeStroke=null; });
 frame.addEventListener('pointercancel',()=>{dragging=false;activeStroke=null;});
-addEventListener('keydown', (e) => { if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return; if (e.key === 's') $('#btnSurprise').click(); if (e.key === 'c') setCmp(+$('#cmp').value > 0 ? 0 : 50); });
+addEventListener('keydown', (e) => { if (batchBusy || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable) return; if (e.key === 's') $('#btnSurprise').click(); if (e.key === 'c') setCmp(+$('#cmp').value > 0 ? 0 : 50); });
 
 $('#maskUndo').onclick=()=>{strokes.pop();activeStroke=null;applyMask();};
 $('#maskClear').onclick=()=>{strokes=[];activeStroke=null;applyMask();};
