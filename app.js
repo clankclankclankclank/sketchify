@@ -167,10 +167,12 @@ function setImage(im) {
   octx.canvas.width = im.width; octx.canvas.height = im.height;
   render();
 }
+let loadGeneration = 0;
 function loadFile(f) {
   if (batchBusy || !f || !/^image\//.test(f.type)) return;
+  const generation = ++loadGeneration;
   const u = URL.createObjectURL(f), im = new Image();
-  im.onload = () => { try { setImage(im); } finally { URL.revokeObjectURL(u); } }; im.onerror = () => URL.revokeObjectURL(u); im.src = u;
+  im.onload = () => { try { if (generation === loadGeneration) setImage(im); } finally { URL.revokeObjectURL(u); } }; im.onerror = () => { URL.revokeObjectURL(u); if (generation === loadGeneration && !batchBusy) $('#status').textContent = 'Could not decode this image.'; }; im.src = u;
 }
 function sample() {
   const W = 1400, H = 940, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), r = rng(5);
@@ -188,7 +190,8 @@ function sample() {
   g.fillStyle = '#8a6a48'; g.beginPath(); g.moveTo(0, H); g.lineTo(0, H * .82); g.quadraticCurveTo(W * .3, H * .74, W * .52, H * .86); g.lineTo(W * .6, H); g.fill();
   const pine = (x, y, s) => { g.fillStyle = '#1f3d2b'; g.fillRect(x - s * .04, y, s * .08, s * .3); for (let i = 0; i < 5; i++) { const w = s * (.16 + i * .07), yy = y - s * (.9 - i * .17); g.beginPath(); g.moveTo(x, yy - s * .3); g.lineTo(x + w, yy + s * .12); g.lineTo(x - w, yy + s * .12); g.fill(); } };
   pine(W * .12, H * .9, 330); pine(W * .24, H * .93, 250); pine(W * .88, H * .88, 300); pine(W * .78, H * .93, 200); pine(W * .05, H * .97, 200);
-  const im = new Image(); im.onload = () => setImage(im); im.src = c.toDataURL();
+  const generation = ++loadGeneration;
+  const im = new Image(); im.onload = () => { if (generation === loadGeneration) setImage(im); }; im.src = c.toDataURL();
 }
 
 // ---------- engine ----------
