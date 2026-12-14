@@ -341,19 +341,20 @@ function renderFrame(q){
  const engines={pencil:()=>mPencil(c,g,false),charcoal:()=>mPencil(c,g,true),ink:()=>mInk(c,g),hatch:()=>mHatch(c,g),stipple:()=>mStipple(c,g),linocut:()=>mLino(c,g),comic:()=>mComic(c,g),halftone:()=>mHalf(c,g)};
  compose(c,(engines[S.mode]||engines.halftone)());return c;
 }
-let fast = false, settle = 0;
+let fast = false, settle = 0, renderTimer = 0;
 function render(drag) {
   if (!img || batchBusy) return;
   fast = !!drag; clearTimeout(settle); if (drag) settle = setTimeout(() => render(false), 380);
-  cancelAnimationFrame(pending); $('#status').classList.add('busy'); $('#status').textContent = 'Drawing…';
-  pending = requestAnimationFrame(() => setTimeout(() => {
+  cancelAnimationFrame(pending); clearTimeout(renderTimer); $('#status').classList.add('busy'); $('#status').textContent = 'Drawing…';
+  pending = requestAnimationFrame(() => { renderTimer = setTimeout(() => {
+    if (batchBusy || !img) return;
     const t0 = performance.now();
     const q = fast ? Math.min(S.quality, 760) : S.quality;
     if (!cache || cache.q !== q) prep(q);
     const c = cache; renderFrame(q);
     persist();
     $('#status').classList.remove('busy'); $('#status').textContent = `${c.w} × ${c.h} · ${Math.round(performance.now() - t0)} ms`;
-  }, 16));
+  }, 16); });
 }
 
 // ---------- IO ----------
@@ -394,7 +395,7 @@ $('#batchFiles').onchange=async e=>{
  const files=[...e.target.files];e.target.value='';if(batchBusy||!files.length)return;
  if(files.length>12||files.some(f=>!/^image\//.test(f.type)||f.size>25*1024*1024)){ $('#status').textContent='Select up to 12 images, each below 25 MB.';return;}
  if(!confirm('Render '+files.length+' files using the current look? Brush masks are not applied to batch images.'))return;
- const previous=img,previousStrokes=strokes,header=document.querySelector('header');batchBusy=true;header.inert=true;$('#panel').inert=true;clearTimeout(settle);cancelAnimationFrame(pending);
+ const previous=img,previousStrokes=strokes,header=document.querySelector('header');batchBusy=true;header.inert=true;$('#panel').inert=true;clearTimeout(settle);cancelAnimationFrame(pending);clearTimeout(renderTimer);
  const entries=[];let total=0;
  try{
    strokes=[];activeStroke=null;
