@@ -26,7 +26,7 @@
 <main class="app">
   <aside class="panel" id="panel"></aside>
   <section class="stage" id="stage">
-    <div class="bar"><span id="status" class="status">Ready</span><span class="grow"></span><button class="mini" id="btnZoom">100%</button><label class="cmp">Before / after <input type="range" id="cmp" min="0" max="100" value="0"></label></div>
+    <div class="bar"><button class="mini" id="cancelBatch" hidden>Cancel batch</button><span role="status" id="status" class="status">Ready</span><span class="grow"></span><button class="mini" id="btnZoom">100%</button><label class="cmp">Before / after <input type="range" id="cmp" min="0" max="100" value="0"></label></div>
     <div class="mask-controls" role="group" aria-label="Selective effect mask"><label>Tool <select id="maskMode"><option value="compare">Compare</option><option value="paint">Reveal original</option><option value="erase">Restore sketch</option></select></label><label>Brush size <input id="brushSize" type="range" min="1" max="25" value="6"></label><label>Opacity <input id="brushOpacity" type="range" min="10" max="100" value="100"></label><button class="mini" id="maskUndo">Undo stroke</button><button class="mini" id="maskClear">Clear mask</button></div><div class="canvasWrap"><div class="frame" id="frame"><canvas id="out"></canvas><canvas id="orig"></canvas><div class="split hide" id="split"></div></div></div>
     <div class="drop" id="drop">Drop an image to sketch it</div>
     <footer class="foot">Everything runs locally in your browser — images are never uploaded. Drop, paste (Ctrl/⌘+V) or open a photo · S = surprise · C = compare · drag on the image to reveal the original.</footer>
@@ -34,6 +34,7 @@
 </main>
 <script src="vector.js"></script>
 <script src="zip.js"></script>
+<script src="renderer.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
